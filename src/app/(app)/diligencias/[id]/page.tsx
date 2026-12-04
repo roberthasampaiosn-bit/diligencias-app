@@ -29,6 +29,7 @@ import { formatCurrency, formatDate, formatDataHora, formatPhone, formatCPF, bui
 import { StatusDiligencia, StatusPagamento, AvaliacaoAdvogado, Anexos, Diligencia, EmpresaCliente } from '@/types'
 import { buildWhatsAppZapSign, buildWhatsAppLembreteZapSign, buildWhatsAppAdriana } from '@/services/zapsignService'
 import type { EnviarZapSignResult } from '@/app/api/zapsign/enviar/route'
+import { linkWhatsAppFinanceiro, telefoneAdvogado } from '@/lib/mensagemFinanceiro'
 
 interface Params { id: string }
 
@@ -171,22 +172,8 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
     && (isRemoto || d.dispensarDocumentos || d.statusPagamento === StatusPagamento.Pago)
     && !d.cicloFinalizado
 
-  const advPhone = adv ? (adv.whatsapp || adv.telefone).replace(/\D/g, '') : ''
-  const primeiroNomeAdv = adv ? adv.nomeCompleto.split(' ')[0] : ''
-  const msgFinanceiro = adv ? [
-    `Olá Dr.(a) ${primeiroNomeAdv}, tudo bem?`,
-    '',
-    'Meu nome é Roberta, sou do financeiro do escritório ARodrigues.',
-    '',
-    'A Dra. Anne já nos repassou seus dados em relação à diligência solicitada. Estou entrando em contato para dar seguimento à parte administrativa e de pagamento.',
-    '',
-    'Vou encaminhar o contrato para assinatura e, após a conclusão da diligência, lhe encaminharei o comprovante de pagamento e, em seguida, o link para a assinatura do recibo.',
-    '',
-    'Fico à disposição.',
-    '',
-    'Obrigada',
-  ].join('\n') : ''
-  const whatsappAdv = adv ? `https://wa.me/55${advPhone}?text=${encodeURIComponent(msgFinanceiro)}` : '#'
+  const advPhone = adv ? telefoneAdvogado(adv) : ''
+  const whatsappAdv = adv ? linkWhatsAppFinanceiro(adv) : '#'
   // WhatsApp "em branco": abre a conversa sem nenhuma mensagem pré-preenchida
   const whatsappAdvLimpo = adv ? `https://wa.me/55${advPhone}` : '#'
 

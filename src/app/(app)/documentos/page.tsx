@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { Modal } from '@/components/ui/Modal'
 import { AdvogadoPicker } from '@/components/advogados/AdvogadoPicker'
+import { linkWhatsAppFinanceiro, telefoneAdvogado } from '@/lib/mensagemFinanceiro'
 import { StatusDiligenciaBadge } from '@/components/shared/StatusBadge'
 import { formatCurrency, tituloDiligencia, normalizarBusca } from '@/lib/utils'
 import { gerarContratoPDF, gerarReciboPDF, gerarContratoParaZapSign, gerarReciboParaZapSign, gerarContratoAvulsoParaZapSign, gerarReciboAvulsoParaZapSign } from '@/lib/pdf'
@@ -723,9 +724,18 @@ function DocumentosContent() {
                   <div className={`rounded-lg border p-3 space-y-1.5 ${temFaltando ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
                     <div className="flex items-center justify-between mb-1">
                       <p className="text-xs font-semibold text-slate-600">Dados do advogado</p>
-                      <a href={`/advogados/${adv.id}/editar`} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">
-                        Editar cadastro ↗
-                      </a>
+                      <div className="flex items-center gap-3">
+                        {telefoneAdvogado(adv) && (
+                          <a href={linkWhatsAppFinanceiro(adv)} target="_blank" rel="noopener noreferrer"
+                            className="text-xs font-medium text-green-700 hover:underline inline-flex items-center gap-1"
+                            title="Mensagem padrão: Roberta do financeiro">
+                            <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA advogado
+                          </a>
+                        )}
+                        <a href={`/advogados/${adv.id}/editar`} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">
+                          Editar cadastro ↗
+                        </a>
+                      </div>
                     </div>
                     {camposFiltrados.map((c) => (
                       <div key={c.label} className="flex items-center gap-2 text-xs">
