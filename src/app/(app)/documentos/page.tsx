@@ -12,6 +12,7 @@ import { Card, CardHeader, CardBody } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { Modal } from '@/components/ui/Modal'
+import { AdvogadoPicker } from '@/components/advogados/AdvogadoPicker'
 import { StatusDiligenciaBadge } from '@/components/shared/StatusBadge'
 import { formatCurrency, tituloDiligencia, normalizarBusca } from '@/lib/utils'
 import { gerarContratoPDF, gerarReciboPDF, gerarContratoParaZapSign, gerarReciboParaZapSign, gerarContratoAvulsoParaZapSign, gerarReciboAvulsoParaZapSign } from '@/lib/pdf'
@@ -68,7 +69,7 @@ function DocumentosContent() {
   const searchParams = useSearchParams()
   const dilIdParam = searchParams.get('diligenciaId') || ''
   const { diligencias, atualizarAnexo, updateDiligencia } = useDiligencias()
-  const { advogadoMap } = useAdvogados()
+  const { advogados, advogadoMap } = useAdvogados()
   const [search, setSearch] = useState('')
   const [modalDil, setModalDil] = useState<Diligencia | null>(null)
   const [gerando, setGerando] = useState<string | null>(null)
@@ -691,22 +692,11 @@ function DocumentosContent() {
             <>
               {/* Advogado */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-slate-600">Advogado</label>
-                  <a href="/advogados/novo" target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline flex items-center gap-1">
-                    <PlusCircle className="w-3 h-3" /> Cadastrar novo
-                  </a>
-                </div>
-                <select
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  value={avulsoAdvogadoId}
-                  onChange={(e) => setAvulsoAdvogadoId(e.target.value)}
-                >
-                  <option value="">Selecione...</option>
-                  {[...advogadoMap.values()].sort((a, b) => a.nomeCompleto.localeCompare(b.nomeCompleto)).map((adv) => (
-                    <option key={adv.id} value={adv.id}>{adv.nomeCompleto}</option>
-                  ))}
-                </select>
+                <AdvogadoPicker label="Advogado" value={avulsoAdvogadoId} onChange={setAvulsoAdvogadoId}
+                  advogados={advogados} />
+                <a href="/advogados/novo" target="_blank" rel="noopener noreferrer" className="mt-1 text-xs text-blue-600 hover:underline inline-flex items-center gap-1">
+                  <PlusCircle className="w-3 h-3" /> Cadastrar novo
+                </a>
               </div>
 
               {/* Painel de dados do advogado selecionado */}
