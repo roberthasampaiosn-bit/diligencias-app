@@ -69,7 +69,7 @@ function rotuloBotaoModal(key: keyof Anexos, presente: boolean): string {
 function DocumentosContent() {
   const searchParams = useSearchParams()
   const dilIdParam = searchParams.get('diligenciaId') || ''
-  const { diligencias, atualizarAnexo, updateDiligencia } = useDiligencias()
+  const { diligencias, atualizarAnexo, updateDiligencia, refetch } = useDiligencias()
   const { advogados, advogadoMap } = useAdvogados()
   const [search, setSearch] = useState('')
   const [modalDil, setModalDil] = useState<Diligencia | null>(null)
@@ -116,10 +116,20 @@ function DocumentosContent() {
         body: JSON.stringify({ avulsoId: doc.id, diligenciaId, contrato, recibo }),
       })
       if (!res.ok) { const e = await res.json().catch(() => ({ error: 'Erro' })); alert(`Vincular: ${e.error}`); return }
-      await carregarHistorico()
       const alvo = diligencias.find((d) => d.id === diligenciaId)
+      // Leva também o advogado e o valor do avulso para a diligência (o CCC
+      // costuma chegar depois, sem advogado). Atribuir advogado tira da triagem.
+      const patch: Partial<Diligencia> = {}
+      if (doc.advogadoId && alvo?.advogadoId !== doc.advogadoId) patch.advogadoId = doc.advogadoId
+      if (doc.valor > 0 && alvo?.valorDiligencia !== doc.valor) patch.valorDiligencia = doc.valor
+      if (Object.keys(patch).length > 0) {
+        try { await updateDiligencia(diligenciaId, patch) }
+        catch (e) { alert(`Documentos vinculados, mas não consegui gravar advogado/valor: ${e instanceof Error ? e.message : e}`) }
+      }
+      await carregarHistorico()
+      refetch()
       setVincularAvulso(null); setVincularBusca('')
-      alert(`Avulso vinculado${alvo?.ccc ? ` a ${alvo.ccc}` : ''}. O contrato/recibo já aparece na diligência e entra no PDF final.`)
+      alert(`Avulso vinculado${alvo?.ccc ? ` a ${alvo.ccc}` : ''}. Contrato/recibo, advogado e valor já aparecem na diligência e entram no PDF final.`)
     } finally {
       setVinculando(false)
     }
@@ -622,6 +632,17 @@ function DocumentosContent() {
                     </div>
                   )}
 
+                  {/* Mensagem inicial do financeiro ao advogado */}
+                  {adv && telefoneAdvogado(adv) && (
+                    <div>
+                      <a href={linkWhatsAppFinanceiro(adv)} target="_blank" rel="noopener noreferrer" title="Mensagem padrão: Roberta do financeiro">
+                        <Button size="sm" variant="secondary">
+                          <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Mensagem inicial (WhatsApp)
+                        </Button>
+                      </a>
+                    </div>
+                  )}
+
                   {/* Contrato */}
                   {temContrato && (
                     <div className="bg-slate-50 rounded-lg p-3 space-y-2">
@@ -727,9 +748,10 @@ function DocumentosContent() {
                       <div className="flex items-center gap-3">
                         {telefoneAdvogado(adv) && (
                           <a href={linkWhatsAppFinanceiro(adv)} target="_blank" rel="noopener noreferrer"
-                            className="text-xs font-medium text-green-700 hover:underline inline-flex items-center gap-1"
                             title="Mensagem padrão: Roberta do financeiro">
-                            <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA advogado
+                            <Button size="sm" variant="secondary">
+                              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Mensagem inicial (WhatsApp)
+                            </Button>
                           </a>
                         )}
                         <a href={`/advogados/${adv.id}/editar`} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">
@@ -1011,7 +1033,8 @@ function DocumentosContent() {
         <div className="p-5 space-y-3">
           <p className="text-sm text-slate-600">
             Escolha a diligência (CCC) onde este avulso de <strong>{vincularAvulso?.advogadoNome}</strong> deve entrar.
-            O contrato/recibo (e o assinado, se já houver) passam a fazer parte daquela diligência e do PDF final.
+            O contrato/recibo (e o assinado, se já houver), o advogado e o valor ({formatCurrency(vincularAvulso?.valor ?? 0)})
+            passam a fazer parte daquela diligência e do PDF final.
           </p>
           <SearchInput value={vincularBusca} onChange={setVincularBusca} placeholder="Buscar por CCC ou vítima..." />
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-50 border border-slate-100 rounded-lg">
@@ -1031,14 +1054,26 @@ function DocumentosContent() {
                     type="button"
                     disabled={vinculando}
                     onClick={() => {
-                      if (jaTemDocs && !confirm(`A diligência ${d.ccc || ''} já tem contrato/recibo. Vincular o avulso vai SUBSTITUIR esses dados. Continuar?`)) return
+                      const av = vincularAvulso
+                      const avisos: string[] = []
+                      if (jaTemDocs) avisos.push('já tem contrato/recibo')
+                      if (d.advogadoId && av?.advogadoId && d.advogadoId !== av.advogadoId) {
+                        avisos.push(`já tem outro advogado (${advogadoMap.get(d.advogadoId)?.nomeCompleto ?? '?'})`)
+                      }
+                      if (d.valorDiligencia && av?.valor && d.valorDiligencia !== av.valor) {
+                        avisos.push(`já tem outro valor (${formatCurrency(d.valorDiligencia)})`)
+                      }
+                      if (avisos.length > 0 && !confirm(`A diligência ${d.ccc || ''} ${avisos.join(', ')}. Vincular o avulso vai SUBSTITUIR pelos dados do avulso. Continuar?`)) return
                       handleVincular(d.id)
                     }}
                     className="w-full text-left px-3 py-2.5 hover:bg-blue-50 transition-colors flex items-center justify-between gap-3 disabled:opacity-50"
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-700 truncate">{d.vitima || '(sem vítima)'}</p>
-                      <p className="text-xs text-slate-400">{d.ccc || 'sem CCC'} · {d.cidade}/{d.uf}</p>
+                      <p className="text-xs text-slate-400">
+                        {d.ccc || 'sem CCC'} · {d.cidade}/{d.uf}
+                        {' · '}{d.advogadoId ? (advogadoMap.get(d.advogadoId)?.nomeCompleto ?? 'advogado') : 'sem advogado'}
+                      </p>
                     </div>
                     {jaTemDocs && <span className="text-[10px] text-amber-600 flex-shrink-0">já tem docs</span>}
                   </button>
