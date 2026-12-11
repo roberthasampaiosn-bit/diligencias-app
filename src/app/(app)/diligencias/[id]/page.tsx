@@ -35,21 +35,6 @@ import { linkWhatsAppFinanceiro, telefoneAdvogado } from '@/lib/mensagemFinancei
 interface Params { id: string }
 
 
-// ── Progresso da diligência ───────────────────────────────────────────────────
-
-const ETAPAS_PROGRESSO = [
-  { label: 'Triagem' },
-  { label: 'Em andamento' },
-  { label: 'Diligência realizada', sub: 'Atendimento executado' },
-  { label: 'Diligência concluída', sub: 'Processo interno finalizado' },
-]
-
-function etapaAtual(d: Diligencia): number {
-  if (d.cicloFinalizado) return 3                          // Diligência concluída
-  if (d.status === StatusDiligencia.Realizada) return 2    // Diligência realizada
-  return 1                                                  // Em andamento
-}
-
 export default function DiligenciaDetailPage({ params }: { params: Promise<Params> }) {
   const { id } = use(params)
   const { diligencias, marcarRealizada, marcarPago, finalizarCiclo, uploadAnexo, removerAnexo, updateDiligencia, atualizarAnexo, deleteDiligencia } = useDiligencias()
@@ -932,7 +917,7 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
 
       <PassoAPasso etapas={etapasPasso} encerrado={d.cicloFinalizado} acoesTopo={menuMaisAcoes} />
 
-      {/* Tipo + Progresso */}
+      {/* Tipo e status */}
       <div className="space-y-3 px-1">
         {/* Badges secundários: tipo e status operacionais */}
         <div className="flex flex-wrap items-center gap-2">
@@ -944,9 +929,6 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
           {!isRemoto && <StatusPagamentoBadge status={d.statusPagamento} />}
           <StatusPesquisaBadge status={d.pesquisa.status} />
         </div>
-
-        {/* Indicador de progresso */}
-        <DiligenciaProgressBar d={d} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1790,64 +1772,6 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
           </div>
         </div>
       </Modal>
-    </div>
-  )
-}
-
-function DiligenciaProgressBar({ d }: { d: Diligencia }) {
-  const atual = etapaAtual(d)
-  const total = ETAPAS_PROGRESSO.length
-  const todaConcluida = d.cicloFinalizado
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 shadow-sm">
-      <div className="overflow-x-auto pb-1">
-        <div className="flex items-start min-w-max">
-          {ETAPAS_PROGRESSO.map((etapa, i) => {
-            const done = todaConcluida || i < atual
-            const active = !todaConcluida && i === atual
-            return (
-              <div key={i} className="flex items-start">
-                {/* Etapa */}
-                <div className="flex flex-col items-center gap-1.5">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border-2 flex-shrink-0 transition-all ${
-                    done
-                      ? 'bg-emerald-500 border-emerald-500 text-white'
-                      : active
-                      ? 'bg-blue-600 border-blue-600 text-white ring-2 ring-offset-1 ring-blue-200'
-                      : 'bg-white border-slate-200 text-slate-400'
-                  }`}>
-                    {done ? '✓' : i + 1}
-                  </div>
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span className={`text-xs whitespace-nowrap text-center leading-tight ${
-                      done ? 'text-emerald-600 font-medium'
-                      : active ? 'text-blue-700 font-semibold'
-                      : 'text-slate-400'
-                    }`}>
-                      {etapa.label}
-                    </span>
-                    {etapa.sub && (
-                      <span className={`text-[10px] whitespace-nowrap text-center leading-tight ${
-                        done ? 'text-emerald-400' : active ? 'text-blue-400' : 'text-slate-300'
-                      }`}>
-                        {etapa.sub}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Conector */}
-                {i < total - 1 && (
-                  <div className={`h-px w-10 mt-4 mx-2 flex-shrink-0 ${
-                    todaConcluida || i < atual ? 'bg-emerald-400' : 'bg-slate-200'
-                  }`} />
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
     </div>
   )
 }
