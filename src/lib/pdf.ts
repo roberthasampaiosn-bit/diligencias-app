@@ -747,9 +747,10 @@ export function gerarReciboParaZapSign(
 export function gerarReciboBase64Only(
   diligencia: Diligencia,
   advogado: Advogado,
+  dataRecibo?: string,
 ): { filename: string; base64: string } {
   const builder = _selectReciboBuilder(diligencia)
-  const { doc, filename } = builder(diligencia, advogado)
+  const { doc, filename } = builder(diligencia, advogado, dataRecibo)
   const base64 = doc.output('datauristring').split(',')[1]
   return { filename, base64 }
 }

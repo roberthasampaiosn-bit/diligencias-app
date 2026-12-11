@@ -637,7 +637,7 @@ function DocumentosContent() {
                     <div>
                       <a href={linkWhatsAppFinanceiro(adv)} target="_blank" rel="noopener noreferrer" title="Mensagem padrão: Roberta do financeiro">
                         <Button size="sm" variant="secondary">
-                          <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Mensagem inicial (WhatsApp)
+                          <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Msg inicial ao advogado
                         </Button>
                       </a>
                     </div>
@@ -750,7 +750,7 @@ function DocumentosContent() {
                           <a href={linkWhatsAppFinanceiro(adv)} target="_blank" rel="noopener noreferrer"
                             title="Mensagem padrão: Roberta do financeiro">
                             <Button size="sm" variant="secondary">
-                              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Mensagem inicial (WhatsApp)
+                              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> Msg inicial ao advogado
                             </Button>
                           </a>
                         )}

@@ -7,8 +7,9 @@ import {
   Phone, MessageCircle, Edit, CheckCircle2,
   DollarSign, FileText, User, MapPin, Building, AlertCircle,
   ExternalLink, Plus, Upload, Download, Star, Package, Send, Trash2, Copy, MinusCircle,
-  ArrowUp, ArrowDown, X, CloudUpload,
+  ArrowUp, ArrowDown, X, CloudUpload, MoreHorizontal, Paperclip,
 } from 'lucide-react'
+import { PassoAPasso, LinhaContato, Dica, type EtapaPasso } from '@/components/diligencias/PassoAPasso'
 import { useDiligencias } from '@/context/DiligenciasContext'
 import { useAdvogados } from '@/context/AdvogadosContext'
 import { useEventos } from '@/context/EventosContext'
@@ -57,8 +58,8 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
   const { addToast } = useToast()
   const router = useRouter()
 
-  const [gerandoContrato, setGerandoContrato] = useState(false)
-  const [gerandoRecibo, setGerandoRecibo] = useState(false)
+  const [, setGerandoContrato] = useState(false)
+  const [, setGerandoRecibo] = useState(false)
   const [modalRealizada, setModalRealizada] = useState(false)
   const [dataRealizacao, setDataRealizacao] = useState(() => new Date().toISOString().split('T')[0])
   const [modalPago, setModalPago] = useState(false)
@@ -102,6 +103,19 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
   // ZapSign — loading states (links são derivados do DB via d.linkAssinatura*)
   const [enviandoContratoZap, setEnviandoContratoZap] = useState(false)
   const [enviandoReciboZap, setEnviandoReciboZap] = useState(false)
+
+  // Passo a passo: menu "Mais ações", o que o modal do recibo faz e se a
+  // mensagem inicial já foi mandada neste aparelho.
+  const [menuMais, setMenuMais] = useState(false)
+  const [reciboModo, setReciboModo] = useState<'enviar' | 'baixar'>('enviar')
+  // (a página só desenha a diligência no navegador, depois que os dados chegam)
+  const [msgInicialEnviada, setMsgInicialEnviada] = useState(() => {
+    try { return typeof window !== 'undefined' && localStorage.getItem(`msgInicial:${id}`) === '1' } catch { return false }
+  })
+  function marcarMsgInicial() {
+    setMsgInicialEnviada(true)
+    try { localStorage.setItem(`msgInicial:${id}`, '1') } catch { /* sem localStorage */ }
+  }
 
   const d = useMemo(() => diligencias.find((x) => x.id === id), [diligencias, id])
   const adv = d ? advogadoMap.get(d.advogadoId) : undefined
@@ -252,6 +266,10 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
     try {
       await updateDiligencia(id, { documentosDispensados: proximo })
       addToast('success', jaDispensado ? 'Documento voltou a ser exigido.' : 'Documento marcado como "não se aplica".')
+      // Sem comprovante de serviço = a diligência já aconteceu: pergunta a data e marca realizada.
+      if (!jaDispensado && campo === 'comprovanteServico' && d!.status !== StatusDiligencia.Realizada) {
+        setModalRealizada(true)
+      }
     } catch {
       addToast('error', 'Não foi possível salvar. Verifique sua conexão.')
     }
@@ -263,12 +281,16 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
     try {
       await uploadAnexo(id, campo, file)
       setUploadState((s) => ({ ...s, [campo]: 'idle' }))
+      // BO / comprovante de serviço chegou = diligência feita: pergunta a data e marca realizada.
+      if (campo === 'comprovanteServico' && d?.status !== StatusDiligencia.Realizada) {
+        setModalRealizada(true)
+      }
     } catch (err) {
       console.error('[upload anexo]', err)
       setUploadState((s) => ({ ...s, [campo]: 'error' }))
       addToast('error', `Falha no upload: ${(err as Error).message}`)
     }
-  }, [id, uploadAnexo, addToast])
+  }, [id, uploadAnexo, addToast, d?.status])
 
   // Várias fotos/PDFs de uma vez no Comprovante de serviço → janela para
   // conferir a ordem e juntar tudo num PDF só antes de anexar.
@@ -385,7 +407,8 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
         linkAssinaturaAdvogadoContrato: zapResult.linkAdvogado,
         statusAssinaturaContrato: 'pendente',
       })
-      addToast('success', 'Contrato enviado para assinatura. Use o botão de WhatsApp para enviar o link.')
+      atualizarAnexo(id, 'contratoGerado', filename)
+      addToast('success', 'Contrato gerado e enviado para assinatura. Agora mande os links pelo WhatsApp.')
     } catch (err) {
       addToast('error', 'Erro ao enviar contrato para assinatura.')
       console.error('[zapsign contrato]', err)
@@ -394,12 +417,12 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
     }
   }
 
-  async function handleEnviarReciboZapSign() {
+  async function handleEnviarReciboZapSign(dataRecibo?: string) {
     if (!adv) { addToast('error', 'Advogado não encontrado para esta diligência.'); return }
     setEnviandoReciboZap(true)
     try {
       // Regenera o PDF como base64 (sem disparar download)
-      const { filename, base64 } = gerarReciboBase64Only(comValorDoDobro(d!, diligencias), adv)
+      const { filename, base64 } = gerarReciboBase64Only(comValorDoDobro(d!, diligencias), adv, dataRecibo)
       const res = await fetch('/api/zapsign/enviar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -425,7 +448,8 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
         linkAssinaturaAdvogadoRecibo: zapResult.linkAdvogado,
         statusAssinaturaRecibo: 'pendente',
       })
-      addToast('success', 'Recibo enviado para assinatura. Use o botão de WhatsApp para enviar o link.')
+      atualizarAnexo(id, 'reciboGerado', filename)
+      addToast('success', 'Recibo gerado e enviado para assinatura. Agora mande o link pelo WhatsApp.')
     } catch (err) {
       addToast('error', 'Erro ao enviar recibo para assinatura.')
       console.error('[zapsign recibo]', err)
@@ -542,6 +566,302 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
     }
   }
 
+  // ── Passo a passo (substitui a antiga barra de botões) ─────────────────────
+  // Etapas que não se aplicam a esta diligência nem aparecem.
+  const linhaDobro = !!dobroDe(d)
+  const semContratoRecibo = isRemoto || linhaDobro || d.dispensarDocumentos || fadelSemCusto(d)
+  const semPagamento = isRemoto || fadelSemCusto(d)
+  const realizada = d.status === StatusDiligencia.Realizada
+  const pago = d.statusPagamento === StatusPagamento.Pago
+  const servicoOk = semDocumentos || !!d.anexos.comprovanteServico || dispensadosSet.has('comprovanteServico')
+  const pgtoOk = semDocumentos || !!d.anexos.comprovantePagamento || dispensadosSet.has('comprovantePagamento')
+  const contratoEnviado = !!linkContratoZap || contratoAssinado
+  const subindoServico = uploadState.comprovanteServico === 'uploading'
+  const subindoPgto = uploadState.comprovantePagamento === 'uploading'
+
+  function clicarEncerrar() {
+    if (pendenciasDocumentais.length > 0) setModalPendencia(true)
+    else if (isFuncionariaInterna) setModalFinalizarAnne(true)
+    else setModalFinalizar(true)
+  }
+  function abrirRecibo(modo: 'enviar' | 'baixar') {
+    setReciboModo(modo)
+    setDataRecibo(d!.dataAtendimento || new Date().toISOString().split('T')[0])
+    setModalRecibo(true)
+  }
+
+  const btnWA = (href: string, texto: string, onClick?: () => void, lembrete?: boolean) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick}>
+      <Button variant="secondary" size="sm">
+        <MessageCircle className={`w-3.5 h-3.5 ${lembrete ? 'text-amber-600' : 'text-green-600'}`} /> {texto}
+      </Button>
+    </a>
+  )
+  const semAdvogado = (
+    <div className="space-y-2">
+      <Dica>Nenhum advogado escolhido nesta diligência.</Dica>
+      <Link href={`/diligencias/${id}/editar`}>
+        <Button variant="primary" size="sm"><Edit className="w-3.5 h-3.5" /> Escolher advogado</Button>
+      </Link>
+    </div>
+  )
+
+  const etapasPasso: EtapaPasso[] = []
+
+  if (!isRemoto) {
+    etapasPasso.push({
+      id: 'msg',
+      titulo: 'Mensagem inicial ao advogado',
+      feito: msgInicialEnviada || contratoEnviado || realizada || d.cicloFinalizado,
+      resumo: msgInicialEnviada ? 'Enviada' : undefined,
+      conteudo: !adv ? semAdvogado : (
+        <>
+          <Dica>Apresenta você (financeiro) e avisa que o contrato vai chegar.</Dica>
+          <div className="flex gap-2 flex-wrap">{btnWA(whatsappAdv, 'Enviar', marcarMsgInicial)}</div>
+        </>
+      ),
+    })
+  }
+
+  if (!semContratoRecibo) {
+    const reusar = !contratoAssinado && contratosReusaveis.length > 0 ? contratosReusaveis[0] : null
+    etapasPasso.push({
+      id: 'contrato',
+      titulo: 'Contrato',
+      feito: contratoEnviado,
+      resumo: contratoAssinado ? 'Assinado' : linkContratoZap ? 'Enviado para assinatura' : undefined,
+      conteudo: !adv ? semAdvogado : (
+        <>
+          {reusar && (
+            <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-2">
+              <p className="text-xs text-amber-800">
+                💡 Este advogado já tem contrato assinado{reusar.ccc ? ` no CCC ${reusar.ccc}` : ''} ({formatDate(reusar.dataAtendimento ?? reusar.createdAt)}).
+              </p>
+              <Button variant="secondary" size="sm" onClick={() => setModalReusarContrato(true)}>
+                <Copy className="w-3.5 h-3.5" /> Reusar esse contrato
+              </Button>
+            </div>
+          )}
+          {contratoAssinado
+            ? <Dica>Contrato assinado ✅</Dica>
+            : (
+              <div className="flex gap-2 flex-wrap">
+                <Button variant={linkContratoZap ? 'secondary' : 'primary'} size="sm" loading={enviandoContratoZap} onClick={handleEnviarContratoZapSign}>
+                  <Send className="w-3.5 h-3.5" /> {linkContratoZap ? 'Gerar e enviar de novo' : 'Gerar e enviar p/ assinatura'}
+                </Button>
+              </div>
+            )}
+        </>
+      ),
+    })
+
+    etapasPasso.push({
+      id: 'links-contrato',
+      titulo: 'Links do contrato',
+      feito: contratoAssinado,
+      resumo: contratoAssinado ? 'Assinado' : linkContratoZap ? 'Aguardando assinatura' : undefined,
+      conteudo: !linkContratoZap
+        ? <Dica>Primeiro gere e envie o contrato (etapa anterior).</Dica>
+        : (
+          <>
+            {whatsappZapContrato && lembreteZapContrato && (
+              <LinhaContato quem="Advogado">
+                {btnWA(whatsappZapContrato, 'Enviar link')}
+                {btnWA(lembreteZapContrato, 'Lembrar', undefined, true)}
+              </LinhaContato>
+            )}
+            {whatsappZapAdriana && (
+              <LinhaContato quem="Adriana">{btnWA(whatsappZapAdriana, 'Enviar link')}</LinhaContato>
+            )}
+            <Dica>Quando o contrato for assinado, esta etapa fica verde sozinha.</Dica>
+          </>
+        ),
+    })
+  }
+
+  etapasPasso.push({
+    id: 'servico',
+    titulo: semDocumentos ? 'Diligência realizada' : 'BO / comprovante de serviço',
+    feito: realizada && servicoOk,
+    resumo: realizada
+      ? `Realizada${d.dataAtendimento ? ` em ${formatDate(d.dataAtendimento)}` : ''}${!semDocumentos && !d.anexos.comprovanteServico && dispensadosSet.has('comprovanteServico') ? ' · sem comprovante' : ''}`
+      : undefined,
+    conteudo: semDocumentos
+      ? (realizada
+          ? <Dica>Diligência marcada como realizada ✅</Dica>
+          : (
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="primary" size="sm" onClick={() => setModalRealizada(true)}>
+                <CheckCircle2 className="w-3.5 h-3.5" /> Marcar realizada
+              </Button>
+            </div>
+          ))
+      : (servicoOk
+          ? (realizada
+              ? <Dica>Comprovante ok ✅</Dica>
+              : (
+                <div className="flex gap-2 flex-wrap">
+                  <Button variant="primary" size="sm" onClick={() => setModalRealizada(true)}>
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Marcar realizada
+                  </Button>
+                </div>
+              ))
+          : (
+            <>
+              <Dica>Ao anexar (ou marcar que não tem), a diligência fica como realizada.</Dica>
+              <div className="flex gap-2 flex-wrap">
+                <Button variant="primary" size="sm" loading={subindoServico} onClick={() => handleUpload('comprovanteServico')}>
+                  <Paperclip className="w-3.5 h-3.5" /> Anexar
+                </Button>
+                <Button variant="secondary" size="sm" disabled={subindoServico} onClick={() => toggleDispensaDoc('comprovanteServico')}>
+                  <MinusCircle className="w-3.5 h-3.5" /> Não tem comprovante
+                </Button>
+              </div>
+            </>
+          )),
+  })
+
+  if (!semPagamento) {
+    etapasPasso.push({
+      id: 'pagamento',
+      titulo: 'Pagamento',
+      feito: pago && pgtoOk,
+      resumo: pago ? `Pago · ${formatCurrency(comValorDoDobro(d, diligencias).valorDiligencia)}` : formatCurrency(comValorDoDobro(d, diligencias).valorDiligencia),
+      conteudo: !pago
+        ? (
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="primary" size="sm" onClick={() => setModalPago(true)}>
+              <DollarSign className="w-3.5 h-3.5" /> Registrar pagamento
+            </Button>
+          </div>
+        )
+        : pgtoOk
+        ? <Dica>Pagamento registrado ✅</Dica>
+        : (
+          <>
+            <Dica>Anexe o comprovante do pagamento.</Dica>
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="primary" size="sm" loading={subindoPgto} onClick={() => handleUpload('comprovantePagamento')}>
+                <Paperclip className="w-3.5 h-3.5" /> Anexar comprovante
+              </Button>
+              <Button variant="secondary" size="sm" disabled={subindoPgto} onClick={() => toggleDispensaDoc('comprovantePagamento')}>
+                <MinusCircle className="w-3.5 h-3.5" /> Não tem comprovante
+              </Button>
+            </div>
+          </>
+        ),
+    })
+  }
+
+  if (!semContratoRecibo) {
+    etapasPasso.push({
+      id: 'recibo',
+      titulo: 'Recibo',
+      feito: reciboAssinado,
+      resumo: reciboAssinado ? 'Assinado' : linkReciboZap ? 'Aguardando assinatura' : undefined,
+      conteudo: !adv ? semAdvogado : reciboAssinado
+        ? <Dica>Recibo assinado ✅</Dica>
+        : !linkReciboZap
+        ? (
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="primary" size="sm" loading={enviandoReciboZap} onClick={() => abrirRecibo('enviar')}>
+              <Send className="w-3.5 h-3.5" /> Gerar e enviar p/ assinatura
+            </Button>
+          </div>
+        )
+        : (
+          <>
+            {whatsappZapRecibo && lembreteZapRecibo && (
+              <LinhaContato quem="Advogado">
+                {btnWA(whatsappZapRecibo, 'Enviar link')}
+                {btnWA(lembreteZapRecibo, 'Lembrar', undefined, true)}
+              </LinhaContato>
+            )}
+            <button type="button" onClick={() => abrirRecibo('enviar')} className="text-xs text-blue-600 hover:underline">
+              Gerar e enviar um recibo novo
+            </button>
+          </>
+        ),
+    })
+  }
+
+  etapasPasso.push({
+    id: 'encerrar',
+    titulo: 'Encerrar',
+    feito: d.cicloFinalizado,
+    resumo: d.cicloFinalizado ? 'Ciclo finalizado' : undefined,
+    conteudo: d.cicloFinalizado
+      ? <Dica>Diligência encerrada ✅</Dica>
+      : podeFinalizar
+      ? (
+        <>
+          <Dica>{pendenciasDocumentais.length === 0 ? 'Tudo pronto ✅' : `Ainda falta: ${pendenciasDocumentais.join(', ')}. Dá para encerrar mesmo assim.`}</Dica>
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="success" size="sm" onClick={clicarEncerrar}>
+              <CheckCircle2 className="w-3.5 h-3.5" /> Encerrar
+            </Button>
+          </div>
+        </>
+      )
+      : !realizada
+      ? <Dica>Falta marcar a diligência como realizada.</Dica>
+      : (
+        <>
+          <Dica>Para encerrar, registre o pagamento{semPagamento ? ' (sem custo — só confirmar)' : ''}.</Dica>
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="primary" size="sm" onClick={() => setModalPago(true)}>
+              <DollarSign className="w-3.5 h-3.5" /> Registrar pagamento
+            </Button>
+          </div>
+        </>
+      ),
+  })
+
+  // Menu "Mais ações" (⋯): o que se usa de vez em quando
+  const itemMenu = 'w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left'
+  const menuMaisAcoes = (
+    <div className="relative">
+      <Button variant="ghost" size="sm" onClick={() => setMenuMais((v) => !v)} aria-label="Mais ações">
+        <MoreHorizontal className="w-4 h-4" /> Mais ações
+      </Button>
+      {menuMais && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setMenuMais(false)} />
+          <div className="absolute right-0 mt-1 z-40 w-60 bg-white border border-slate-200 rounded-xl shadow-lg py-1" onClick={() => setMenuMais(false)}>
+            {!isRemoto && adv && (
+              <button type="button" className={itemMenu} onClick={handleGerarContrato}>
+                <Download className="w-4 h-4 text-slate-400" /> Baixar contrato (PDF)
+              </button>
+            )}
+            {!isRemoto && adv && (
+              <button type="button" className={itemMenu} onClick={() => abrirRecibo('baixar')}>
+                <Download className="w-4 h-4 text-slate-400" /> Baixar recibo (PDF)
+              </button>
+            )}
+            {!isRemoto && adv && !contratoAssinado && contratosReusaveis.length > 0 && (
+              <button type="button" className={itemMenu} onClick={() => setModalReusarContrato(true)}>
+                <Copy className="w-4 h-4 text-slate-400" /> Reusar contrato assinado
+              </button>
+            )}
+            {!isRemoto && (
+              <Link href={`/pesquisa/${id}`} className={itemMenu}>
+                <Phone className="w-4 h-4 text-slate-400" /> Pesquisa
+              </Link>
+            )}
+            <a href={whatsappVitima} target="_blank" rel="noopener noreferrer" className={itemMenu}>
+              <MessageCircle className="w-4 h-4 text-green-600" /> WhatsApp da vítima
+            </a>
+            {adv && (
+              <a href={whatsappAdv} target="_blank" rel="noopener noreferrer" className={itemMenu} onClick={marcarMsgInicial}>
+                <MessageCircle className="w-4 h-4 text-green-600" /> Msg inicial ao advogado
+              </a>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <div className="space-y-4 max-w-4xl">
       {/* Navegação */}
@@ -610,135 +930,7 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
         </div>
       )}
 
-      {/* ── STICKY ACTION BAR ── */}
-      <div className="sticky top-0 z-20 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm flex flex-wrap gap-2 items-center">
-
-        {/* ── Grupo 1: Documentos e assinatura ── */}
-        {!isRemoto && (
-          <Button variant="secondary" size="sm" loading={gerandoContrato} onClick={handleGerarContrato}>
-            <FileText className="w-3.5 h-3.5" /> Gerar contrato
-          </Button>
-        )}
-        {!isRemoto && adv && d.statusAssinaturaContrato !== 'assinado' && contratosReusaveis.length > 0 && (
-          <Button variant="secondary" size="sm" onClick={() => setModalReusarContrato(true)}>
-            <Copy className="w-3.5 h-3.5" /> Reusar contrato assinado
-          </Button>
-        )}
-        {!isRemoto && (
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={gerandoRecibo}
-            onClick={() => {
-              setDataRecibo(d.dataAtendimento || new Date().toISOString().split('T')[0])
-              setModalRecibo(true)
-            }}
-          >
-            <FileText className="w-3.5 h-3.5" /> Gerar recibo
-          </Button>
-        )}
-        {!isRemoto && adv && d.statusAssinaturaContrato !== 'assinado' && (
-          <Button variant="secondary" size="sm" loading={enviandoContratoZap} onClick={handleEnviarContratoZapSign}>
-            <Send className="w-3.5 h-3.5" /> Enviar contrato p/ assinatura
-          </Button>
-        )}
-        {!isRemoto && adv && d.statusAssinaturaRecibo !== 'assinado' && (
-          <Button variant="secondary" size="sm" loading={enviandoReciboZap} onClick={handleEnviarReciboZapSign}>
-            <Send className="w-3.5 h-3.5" /> Enviar recibo p/ assinatura
-          </Button>
-        )}
-        {d.linkAssinaturaAdriana && whatsappZapAdriana && d.statusAssinaturaContrato !== 'assinado' && (
-          <a href={whatsappZapAdriana} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA Adriana — contrato
-            </Button>
-          </a>
-        )}
-        {linkContratoZap && whatsappZapContrato && d.statusAssinaturaContrato !== 'assinado' && (
-          <a href={whatsappZapContrato} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA advogado — contrato
-            </Button>
-          </a>
-        )}
-        {linkReciboZap && whatsappZapRecibo && d.statusAssinaturaRecibo !== 'assinado' && (
-          <a href={whatsappZapRecibo} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA advogado — recibo
-            </Button>
-          </a>
-        )}
-        {linkContratoZap && lembreteZapContrato && d.statusAssinaturaContrato !== 'assinado' && (
-          <a href={lembreteZapContrato} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-amber-600" /> Lembrar — contrato
-            </Button>
-          </a>
-        )}
-        {linkReciboZap && lembreteZapRecibo && d.statusAssinaturaRecibo !== 'assinado' && (
-          <a href={lembreteZapRecibo} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-amber-600" /> Lembrar — recibo
-            </Button>
-          </a>
-        )}
-
-        {/* Divisor visual */}
-        {!isRemoto && <span className="w-px h-5 bg-slate-200 mx-1 flex-shrink-0" />}
-
-        {/* ── Grupo 2: Ações operacionais ── */}
-        {d.status !== StatusDiligencia.Realizada && (
-          <Button variant="success" size="sm" onClick={() => setModalRealizada(true)}>
-            <CheckCircle2 className="w-3.5 h-3.5" /> Marcar realizada
-          </Button>
-        )}
-        {d.status === StatusDiligencia.Realizada && !d.anexos.comprovanteServico && !isRemoto && (
-          <Button variant="secondary" size="sm" onClick={() => handleUpload('comprovanteServico')}>
-            <Upload className="w-3.5 h-3.5" /> Comprov. serviço
-          </Button>
-        )}
-        {d.statusPagamento !== StatusPagamento.Pago && !isRemoto && (
-          <Button variant="primary" size="sm" onClick={() => setModalPago(true)}>
-            <DollarSign className="w-3.5 h-3.5" /> Registrar pagamento
-          </Button>
-        )}
-        {d.statusPagamento === StatusPagamento.Pago && !d.anexos.comprovantePagamento && !isRemoto && (
-          <Button variant="secondary" size="sm" onClick={() => handleUpload('comprovantePagamento')}>
-            <Upload className="w-3.5 h-3.5" /> Comprov. pgto
-          </Button>
-        )}
-        {podeFinalizar && (
-          <Button variant="success" size="sm" onClick={() => {
-            if (pendenciasDocumentais.length > 0) setModalPendencia(true)
-            else if (isFuncionariaInterna) setModalFinalizarAnne(true)
-            else setModalFinalizar(true)
-          }}>
-            <CheckCircle2 className="w-3.5 h-3.5" /> Finalizar ciclo
-          </Button>
-        )}
-
-        {/* ── Grupo 3: Contatos — empurrado para a direita ── */}
-        <span className="flex-1" />
-        {adv && (
-          <a href={whatsappAdv} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost" size="sm">
-              <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA advogado
-            </Button>
-          </a>
-        )}
-        {!isRemoto && (
-          <Link href={`/pesquisa/${id}`}>
-            <Button variant="ghost" size="sm">
-              <Phone className="w-3.5 h-3.5" /> Pesquisa
-            </Button>
-          </Link>
-        )}
-        <a href={whatsappVitima} target="_blank" rel="noopener noreferrer">
-          <Button variant="ghost" size="sm">
-            <MessageCircle className="w-3.5 h-3.5 text-green-600" /> WA vítima
-          </Button>
-        </a>
-      </div>
+      <PassoAPasso etapas={etapasPasso} encerrado={d.cicloFinalizado} acoesTopo={menuMaisAcoes} />
 
       {/* Tipo + Progresso */}
       <div className="space-y-3 px-1">
@@ -1371,7 +1563,7 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
       {/* Modal confirmar realização */}
       <Modal open={modalRealizada} onClose={() => setModalRealizada(false)} title="Confirmar realização" size="sm">
         <div className="p-5 space-y-4">
-          <p className="text-sm text-slate-600">Confirma que a diligência foi <strong>realizada</strong>?</p>
+          <p className="text-sm text-slate-600">Qual foi a <strong>data da diligência</strong>? Ela será marcada como <strong>realizada</strong>.</p>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Data de realização</label>
             <input
@@ -1408,9 +1600,13 @@ export default function DiligenciaDetailPage({ params }: { params: Promise<Param
               variant="primary"
               size="sm"
               disabled={!dataRecibo}
-              onClick={() => { setModalRecibo(false); handleGerarRecibo(dataRecibo || undefined) }}
+              onClick={() => {
+                setModalRecibo(false)
+                if (reciboModo === 'enviar') handleEnviarReciboZapSign(dataRecibo || undefined)
+                else handleGerarRecibo(dataRecibo || undefined)
+              }}
             >
-              Gerar recibo
+              {reciboModo === 'enviar' ? 'Gerar e enviar p/ assinatura' : 'Baixar recibo'}
             </Button>
           </div>
         </div>
